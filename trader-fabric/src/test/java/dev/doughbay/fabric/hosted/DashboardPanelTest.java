@@ -139,6 +139,7 @@ class DashboardPanelTest {
         assertEquals(200,reply.get(2,TimeUnit.SECONDS).path("status").asInt());
         assertTrue(DashboardProtocol.JSON.readTree(reply.get().path("body").asText()).path("ok").asBoolean());
         assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("pricing_sync"));
+        assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("pricing_scan"));
     }
     @Test void bundlesOnlyKnownAssetsAndAdvertisesPanel()throws Exception{
         assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("panel"));

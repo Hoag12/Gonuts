@@ -17,7 +17,7 @@ public final class DashboardProtocol {
     public static final URI DEFAULT_SOCKET=URI.create("wss://gonuts.cyou/dashboard/ws/client");
     public static final int MAX_BYTES=32768;
     public static final int MAX_PANEL_FRAME_BYTES=768*1024;
-    public static final List<String> CAPABILITIES=List.of("pause","resume","snapshot","panel","pricing_sync","swarm_enable","swarm_disable","swarm_rank","swarm_staff","read_savings","data_use","settings_analysis","diagnostic_history");
+    public static final List<String> CAPABILITIES=List.of("pause","resume","snapshot","panel","pricing_sync","pricing_scan","swarm_enable","swarm_disable","swarm_rank","swarm_staff","read_savings","data_use","settings_analysis","diagnostic_history");
     private DashboardProtocol(){}
     /** The dashboard base URL, from the mod's config file or the public default. */
     public static URI page(){return DashboardConfig.page();}
