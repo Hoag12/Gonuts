@@ -43,7 +43,7 @@ public final class DashboardPanel implements AutoCloseable {
         try{validate(frame);}catch(IllegalArgumentException e){reply.accept(error(id,400,"Invalid panel request"));return;}
         var request=new Request(epoch,frame,current,reply);requests.put(key,request);inFlight++;if(request.picture)picturesInFlight++;
         request.timeout=timer.schedule(()->finish(request,error(id,504,"The client did not answer in time")),expires-now,TimeUnit.MILLISECONDS);
-        String op=frame.path("op").asText();Executor executor=op.equals("change")||op.equals("act")?game:request.picture?pictures:reads;
+        String op=frame.path("op").asText();Executor executor=op.equals("change")||op.equals("act")||op.equals("pricing_apply")?game:request.picture?pictures:reads;
         try{executor.execute(()->execute(request));}catch(RejectedExecutionException e){release(request);finish(request,error(id,503,"Panel unavailable"));}
     }
     private void execute(Request request){
@@ -70,6 +70,9 @@ public final class DashboardPanel implements AutoCloseable {
             case "state" -> text(id,"application/json; charset=utf-8",b.state());
             case "data" -> text(id,"application/json; charset=utf-8",b.data(request.path("name").asText(),map(request.path("query"))));
             case "change" -> text(id,"application/json; charset=utf-8",b.change(request.path("name").asText(),map(request.path("form"))));
+            case "pricing_export" -> text(id,"application/json; charset=utf-8",DashboardProtocol.JSON.createObjectNode()
+                    .put("ok",true).put("code",dev.doughbay.fabric.SettingsCode.exportPricing()).toString());
+            case "pricing_apply" -> text(id,"application/json; charset=utf-8",applyPricing(request.path("code").asText("")));
             case "act" -> {
                 var act=request.path("act");if(act.has("text"))b.text(act.path("id").asText(),act.path("text").asText());else b.press(act.path("id").asText(),act.path("value").asText(""));
                 yield result(id,204,"text/plain; charset=utf-8","");
@@ -82,7 +85,9 @@ public final class DashboardPanel implements AutoCloseable {
     }
     static void validate(JsonNode frame){
         String op=frame.path("op").asText();
-        if(!Set.of("page","state","data","change","act","png","icon","asset").contains(op))throw new IllegalArgumentException();
+        if(!Set.of("page","state","data","change","act","png","icon","asset","pricing_export","pricing_apply").contains(op))throw new IllegalArgumentException();
+        if(op.equals("pricing_apply")&&(!frame.path("code").isTextual()||frame.path("code").asText().isBlank()
+                ||frame.path("code").asText().length()>32_000))throw new IllegalArgumentException();
         if(op.equals("data")||op.equals("change")){
             if(!frame.path("name").asText().matches("[a-z]{1,24}"))throw new IllegalArgumentException();
             map(frame.path(op.equals("data")?"query":"form"));
@@ -103,6 +108,12 @@ public final class DashboardPanel implements AutoCloseable {
             size+=URLEncoder.encode(key,StandardCharsets.UTF_8).length()+URLEncoder.encode(value,StandardCharsets.UTF_8).length()+2;
             if(size>MAX_FORM)throw new IllegalArgumentException();values.put(key,value);
         }return Map.copyOf(values);
+    }
+    private static String applyPricing(String code){
+        var result=dev.doughbay.fabric.SettingsCode.applyPricing(code);
+        var body=DashboardProtocol.JSON.createObjectNode().put("ok",result.ok()).put("applied",result.applied());
+        body.put("note",result.ok()?result.applied()+" pricing rule(s) applied; all other settings preserved":result.error());
+        return body.toString();
     }
     static ObjectNode text(String id,String type,String body){
         if(body==null)return error(id,404,"Not found");if(body.getBytes(StandardCharsets.UTF_8).length>MAX_TEXT)return error(id,413,"Panel response too large");

@@ -18,7 +18,7 @@ class DashboardPanelTest {
         public String state(){return "{\"privateFiltered\":true}";}
         public void press(String id,String value){presses.incrementAndGet();}
         public void text(String id,String value){presses.incrementAndGet();}
-        public String data(String name,Map<String,String> query){return name.equals("missing")?null:name.equals("pricingcode")?"{\"ok\":true,\"code\":\"DB1-TEST\"}":"{\"key\":\""+query.getOrDefault("key","")+"\"}";}
+        public String data(String name,Map<String,String> query){return name.equals("missing")?null:"{\"key\":\""+query.getOrDefault("key","")+"\"}";}
         public String change(String name,Map<String,String> form){presses.incrementAndGet();lastChange.set(Map.copyOf(form));return "{\"ok\":true}";}
         public byte[] icon(String id){return null;}
     };
@@ -125,21 +125,19 @@ class DashboardPanelTest {
         var first=frame("reuse","act");first.putObject("act").put("id","ctl:start");request(first);
         var second=first.deepCopy();second.withObject("act").put("id","ctl:stop");assertEquals(409,request(second).get().path("status").asInt());assertEquals(1,game.size());
     }
-    @Test void pricingSyncUsesDataAndGameThreadChangeOperations()throws Exception{
-        var data=frame("pricingdata","data").put("name","pricingcode");
-        var exported=request(data).get(2,TimeUnit.SECONDS);
+    @Test void pricingSyncUsesHostedOnlyExportAndGameThreadApplyOperations()throws Exception{
+        var exported=request(frame("pricingexport","pricing_export")).get(2,TimeUnit.SECONDS);
         assertEquals(200,exported.path("status").asInt());
         String code=DashboardProtocol.JSON.readTree(exported.path("body").asText()).path("code").asText();
-        assertEquals("DB1-TEST",code);
+        assertTrue(code.startsWith("DB1-"));
 
-        var change=frame("pricingchange","change").put("name","pricingcode");
-        change.putObject("form").put("code",code);
-        var reply=request(change);
+        var apply=frame("pricingapply","pricing_apply").put("code",code);
+        var reply=request(apply);
         assertEquals(0,presses.get());
         assertEquals(1,game.size());
         game.removeFirst().run();
         assertEquals(200,reply.get(2,TimeUnit.SECONDS).path("status").asInt());
-        assertEquals(code,lastChange.get().get("code"));
+        assertTrue(DashboardProtocol.JSON.readTree(reply.get().path("body").asText()).path("ok").asBoolean());
         assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("pricing_sync"));
     }
     @Test void bundlesOnlyKnownAssetsAndAdvertisesPanel()throws Exception{

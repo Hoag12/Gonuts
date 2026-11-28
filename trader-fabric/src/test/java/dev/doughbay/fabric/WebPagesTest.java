@@ -14,6 +14,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class WebPagesTest {
@@ -371,25 +372,8 @@ class WebPagesTest {
     }
 
     @Test
-    void pricingCodePageAndImporterRoundTripOnlyPricingRules() throws Exception {
-        keeping(() -> {
-            Tuning.set("reprice.small_step_pct", 13);
-            Tuning.set("orders.outbid_pct", 2.5);
-            Tuning.setText("prices.own", "diamond 80 120");
-            JsonNode exported = json(WebPages.data("pricingcode", Map.of()));
-            assertTrue(exported.path("ok").asBoolean());
-            String code = exported.path("code").asText();
-            assertTrue(code.startsWith("DB1-"));
-
-            Tuning.set("reprice.small_step_pct", 4);
-            Tuning.set("orders.outbid_pct", 1);
-            Tuning.setText("prices.own", "");
-            JsonNode applied = json(WebPages.importPricingCode(code));
-            assertTrue(applied.path("ok").asBoolean());
-            assertTrue(applied.path("applied").asInt() > 0);
-            assertEquals(13, Tuning.get("reprice.small_step_pct"));
-            assertEquals(2.5, Tuning.get("orders.outbid_pct"));
-            assertEquals("diamond 80 120", Tuning.text("prices.own"));
-        });
+    void localPcPanelDoesNotExposeHostedPricingSync() {
+        assertNull(WebPages.data("pricingcode", Map.of()));
+        assertNull(WebPages.change("pricingcode", Map.of("code", "DB1-TEST")));
     }
 }

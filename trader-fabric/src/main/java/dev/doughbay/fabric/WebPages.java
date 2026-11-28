@@ -61,7 +61,6 @@ public final class WebPages {
             case "analyzer" -> analyzerData();
             case "evasion" -> evasion();
             case "code" -> answer(true, "").put("code", SettingsCode.export()).toString();
-            case "pricingcode" -> answer(true, "").put("code", SettingsCode.exportPricing()).toString();
             case "items" -> items();
             case "prices" -> pricesData();
             case "rivals" -> ours(rivals(snapshot(), System.currentTimeMillis(), ZoneId.systemDefault()));
@@ -91,7 +90,6 @@ public final class WebPages {
             case "savedpresets" -> onClient(() -> savedPresetsChange(form));
             case "analyzer" -> onClient(() -> { SettingsAnalyzer.refresh(); return answer(true,"Analysis started; settings unchanged").toString(); });
             case "code" -> onClient(() -> importCode(form.get("code")));
-            case "pricingcode" -> onClient(() -> importPricingCode(form.get("code")));
             case "items" -> onClient(() -> itemsChange(form.get("ids"), form.get("do")));
             case "rival" -> onClient(() -> rivalMarkets(snapshot(), unhex(form.get("id")), form.get("do")));
             case "knownbots" -> onClient(WebPages::followKnownBots);
@@ -507,13 +505,6 @@ public final class WebPages {
         return answer(true, r.applied() + " setting(s) applied from the code"
                 + (r.kept() > 0 ? "; your slot counts and follow settings are left as they were" : "")
                 + (r.skipped() > 0 ? "; " + r.skipped() + " this version does not know were skipped" : "")).toString();
-    }
-
-    static String importPricingCode(String code) {
-        SettingsCode.Result r = SettingsCode.applyPricing(code == null ? "" : code.strip());
-        if (!r.ok()) return answer(false, "Pricing rules were not applied: " + r.error() + ".").toString();
-        return answer(true, r.applied() + " pricing rule(s) applied; all other settings preserved")
-                .put("applied", r.applied()).toString();
     }
 
     // ------------------------------------------------------------- your prices
