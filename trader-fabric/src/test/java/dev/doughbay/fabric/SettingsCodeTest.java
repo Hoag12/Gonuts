@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SettingsCodeTest {
@@ -132,5 +133,69 @@ class SettingsCodeTest {
             assertEquals(18, Tuning.get("orders.bid_slots"));
             assertEquals(11, Tuning.get("orders.bid_stacks"));
         });
+    }
+
+    @Test
+    void pricingCodeCopiesOnlyPricingRulesAndManualPrices() throws Exception {
+        double[] before = {
+            Tuning.get("reprice.small_step_pct"), Tuning.get("orders.outbid_pct"),
+            Tuning.get("slots.max"), Tuning.get("orders.bid_stacks"),
+            Tuning.get("follow.enabled"), Tuning.get("underdog.enabled")
+        };
+        String oldPrices = Tuning.text("prices.own");
+        String oldItems = Tuning.text("items.allow");
+        try {
+            Tuning.set("reprice.small_step_pct", 17);
+            Tuning.set("orders.outbid_pct", 2.5);
+            Tuning.setText("prices.own", "diamond 80 120");
+            String code = SettingsCode.exportPricing();
+            assertTrue(code.startsWith("DB1-"));
+
+            Tuning.set("reprice.small_step_pct", 3);
+            Tuning.set("orders.outbid_pct", 1);
+            Tuning.set("slots.max", 18);
+            Tuning.set("orders.bid_stacks", 4);
+            Tuning.set("follow.enabled", 0);
+            Tuning.set("underdog.enabled", 0);
+            Tuning.setText("prices.own", "");
+            Tuning.setText("items.allow", "emerald");
+
+            SettingsCode.Result result = SettingsCode.applyPricing(code);
+            assertTrue(result.ok());
+            assertEquals(17, Tuning.get("reprice.small_step_pct"));
+            assertEquals(2.5, Tuning.get("orders.outbid_pct"));
+            assertEquals("diamond 80 120", Tuning.text("prices.own"));
+            assertEquals(18, Tuning.get("slots.max"));
+            assertEquals(4, Tuning.get("orders.bid_stacks"));
+            assertEquals(0, Tuning.get("follow.enabled"));
+            assertEquals(0, Tuning.get("underdog.enabled"));
+            assertEquals("emerald", Tuning.text("items.allow"));
+        } finally {
+            Tuning.set("reprice.small_step_pct", before[0]);
+            Tuning.set("orders.outbid_pct", before[1]);
+            Tuning.set("slots.max", before[2]);
+            Tuning.set("orders.bid_stacks", before[3]);
+            Tuning.set("follow.enabled", before[4]);
+            Tuning.set("underdog.enabled", before[5]);
+            Tuning.setText("prices.own", oldPrices);
+            Tuning.setText("items.allow", oldItems);
+        }
+    }
+
+    @Test
+    void pricingCodeRejectsNonPricingAndMalformedPayloadsWithoutPartialChanges() throws Exception {
+        double before = Tuning.get("reprice.small_step_pct");
+        try {
+            Tuning.set("reprice.small_step_pct", 7);
+            String mixed = SettingsCode.encode(
+                    "{\"v\":1,\"n\":{\"reprice.small_step_pct\":19,\"follow.enabled\":1}}"
+                            .getBytes(StandardCharsets.UTF_8));
+            assertFalse(SettingsCode.applyPricing(mixed).ok());
+            assertEquals(7, Tuning.get("reprice.small_step_pct"));
+            assertFalse(SettingsCode.applyPricing("DB1-NOT-A-CODE").ok());
+            assertFalse(SettingsCode.applyPricing("").ok());
+        } finally {
+            Tuning.set("reprice.small_step_pct", before);
+        }
     }
 }

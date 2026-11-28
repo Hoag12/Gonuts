@@ -42,6 +42,20 @@ public final class SettingsCode {
      */
     static final Set<String> PER_ACCOUNT = Set.of("slots.max", "orders.bid_slots", "slots.auto_detect", "session.wind_down");
 
+    /** The only numeric rules a hosted pricing sync may copy. */
+    static final Set<String> PRICING_KEYS = Set.of(
+            "list.singles", "list.singles_max", "list.singles_min_each",
+            "list.singles_batch_profit", "tier.spill_min_roi_pct",
+            "reprice.small_after_min", "reprice.mid_after_min", "reprice.large_after_min",
+            "reprice.small_step_pct", "reprice.mid_step_pct", "reprice.large_step_pct",
+            "reprice.minimum_roi_pct", "reprice.stop_loss_min", "reprice.below_cost_min",
+            "reprice.below_cost_floor_pct", "reprice.to_market", "reprice.retry_min",
+            "rival.crowded_ceiling_cut_pct", "underdog.undercut_pct",
+            "underdog.min_rival_margin_pct", "orders.bid_min_margin_pct",
+            "orders.outbid_pct", "orders.chase_min_margin_pct", "orders.size_by_sale",
+            "orders.bid_min_value", "orders.bid_max_value");
+    static final Set<String> PRICING_TEXTS = Set.of("prices.own");
+
     /**
      * Whether a setting stays with the player who set it. The slot counts,
      * and everything about following other players: who an account follows,
@@ -72,6 +86,83 @@ public final class SettingsCode {
     /** Packs the current tuning into a shareable code. */
     public static String export() {
         return exportPreset(Map.of(), Map.of(), false);
+    }
+
+    /** Packs only pricing rules and manual prices for hosted hive sync. */
+    public static String exportPricing() {
+        ObjectMapper mapper = new ObjectMapper();
+        ObjectNode root = mapper.createObjectNode().put("v", VERSION);
+        ObjectNode numbers = root.putObject("n");
+        for (String key : new java.util.TreeSet<>(PRICING_KEYS)) {
+            numbers.put(key, Tuning.setting(key).clamp(Tuning.get(key)));
+        }
+        ObjectNode texts = root.putObject("t");
+        texts.put("prices.own", Tuning.text("prices.own"));
+        try {
+            String code = encode(mapper.writeValueAsBytes(root));
+            return code.length() <= 32_000 ? code : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Applies a pricing-only code after validating every field before any change. */
+    public static Result applyPricing(String code) {
+        if (code == null || code.isBlank()) return Result.failed("empty code");
+        String clean = code.strip().toUpperCase(java.util.Locale.ROOT);
+        if (clean.length() > 32_000 || !clean.matches("DB1-[A-Z2-7]+(?:-[A-Z2-7]+)*")) {
+            return Result.failed("not a valid pricing code");
+        }
+        JsonNode root;
+        try {
+            byte[] json;
+            try (var gz = new GZIPInputStream(new ByteArrayInputStream(base32Decode(clean)))) {
+                byte[] bytes = gz.readNBytes(65_537);
+                if (bytes.length > 65_536) return Result.failed("pricing code is too large");
+                json = bytes;
+            }
+            root = new ObjectMapper()
+                    .enable(com.fasterxml.jackson.core.JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .readTree(json);
+        } catch (Exception e) {
+            return Result.failed("pricing code is corrupt or truncated");
+        }
+        if (root == null || !root.isObject() || root.size() != 3
+                || !root.path("v").isIntegralNumber() || root.path("v").asInt() != VERSION
+                || !root.path("n").isObject() || !root.path("t").isObject()) {
+            return Result.failed("not a pricing-only code");
+        }
+        var numbers = root.path("n").fields();
+        while (numbers.hasNext()) {
+            var field = numbers.next();
+            JsonNode value = field.getValue();
+            if (!PRICING_KEYS.contains(field.getKey()) || !value.isNumber()
+                    || !Double.isFinite(value.asDouble())) {
+                return Result.failed("pricing code contains an unsupported value");
+            }
+        }
+        var texts = root.path("t").fields();
+        while (texts.hasNext()) {
+            var field = texts.next();
+            if (!PRICING_TEXTS.contains(field.getKey()) || !field.getValue().isTextual()
+                    || field.getValue().asText().length() > 16_000) {
+                return Result.failed("pricing code contains unsupported text");
+            }
+        }
+        int applied = 0;
+        for (Iterator<Map.Entry<String, JsonNode>> it = root.path("n").fields(); it.hasNext(); ) {
+            Map.Entry<String, JsonNode> e = it.next();
+            Tuning.set(e.getKey(), e.getValue().asDouble());
+            applied++;
+        }
+        JsonNode ownPrices = root.path("t").path("prices.own");
+        if (!ownPrices.isMissingNode()) {
+            Tuning.setText("prices.own", ownPrices.asText(""));
+            applied++;
+        }
+        if (applied == 0) return Result.failed("pricing code carried no rules");
+        return new Result(true, applied, 0, 0, "");
     }
 
     /** A complete shareable snapshot, including empty item lists for reliable rollback. */
