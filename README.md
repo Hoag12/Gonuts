@@ -15,6 +15,10 @@
 
 Notes for this fork:
 - The hosted dashboard runs at **https://gonuts.cyou**;
+- With the updated panel and mod, **Hive → Sync pricing** copies pricing rules and manual
+  prices from the online account with the highest 1-hour profit to your other online
+  accounts. Offline clients and older mods are skipped; item filters, slot limits,
+  credentials, and account identity are never copied.
 - Swarm now runs on this fork: linked hives share prices and completed sales through **https://gonuts.cyou**.
   The other upstream hosted extras (community ranking pages, bug-report/uploads at `gonuts.at`) stay retired.
 ### Swarm
