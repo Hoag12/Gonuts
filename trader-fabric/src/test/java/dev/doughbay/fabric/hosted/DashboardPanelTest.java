@@ -11,14 +11,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class DashboardPanelTest {
     final ScheduledExecutorService timer=Executors.newSingleThreadScheduledExecutor();
     final AtomicInteger presses=new AtomicInteger();final List<Runnable> game=new CopyOnWriteArrayList<>();
+    final AtomicReference<Map<String,String>> lastChange=new AtomicReference<>(Map.of());
     final AtomicBoolean current=new AtomicBoolean(true);
     final LocalPanel.Backend backend=new LocalPanel.Backend(){
         public byte[] png(){return new byte[]{1,2,3};}
         public String state(){return "{\"privateFiltered\":true}";}
         public void press(String id,String value){presses.incrementAndGet();}
         public void text(String id,String value){presses.incrementAndGet();}
-        public String data(String name,Map<String,String> query){return name.equals("missing")?null:"{\"key\":\""+query.getOrDefault("key","")+"\"}";}
-        public String change(String name,Map<String,String> form){presses.incrementAndGet();return "{\"ok\":true}";}
+        public String data(String name,Map<String,String> query){return name.equals("missing")?null:name.equals("pricingcode")?"{\"ok\":true,\"code\":\"DB1-TEST\"}":"{\"key\":\""+query.getOrDefault("key","")+"\"}";}
+        public String change(String name,Map<String,String> form){presses.incrementAndGet();lastChange.set(Map.copyOf(form));return "{\"ok\":true}";}
         public byte[] icon(String id){return null;}
     };
     final DashboardPanel panel=new DashboardPanel(()->backend,game::add,timer);
@@ -123,6 +124,23 @@ class DashboardPanelTest {
     @Test void reusedIdWithDifferentContentIsRejected()throws Exception{
         var first=frame("reuse","act");first.putObject("act").put("id","ctl:start");request(first);
         var second=first.deepCopy();second.withObject("act").put("id","ctl:stop");assertEquals(409,request(second).get().path("status").asInt());assertEquals(1,game.size());
+    }
+    @Test void pricingSyncUsesDataAndGameThreadChangeOperations()throws Exception{
+        var data=frame("pricingdata","data").put("name","pricingcode");
+        var exported=request(data).get(2,TimeUnit.SECONDS);
+        assertEquals(200,exported.path("status").asInt());
+        String code=DashboardProtocol.JSON.readTree(exported.path("body").asText()).path("code").asText();
+        assertEquals("DB1-TEST",code);
+
+        var change=frame("pricingchange","change").put("name","pricingcode");
+        change.putObject("form").put("code",code);
+        var reply=request(change);
+        assertEquals(0,presses.get());
+        assertEquals(1,game.size());
+        game.removeFirst().run();
+        assertEquals(200,reply.get(2,TimeUnit.SECONDS).path("status").asInt());
+        assertEquals(code,lastChange.get().get("code"));
+        assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("pricing_sync"));
     }
     @Test void bundlesOnlyKnownAssetsAndAdvertisesPanel()throws Exception{
         assertTrue(DashboardProtocol.hello("build","Main","hive").path("capabilities").toString().contains("panel"));

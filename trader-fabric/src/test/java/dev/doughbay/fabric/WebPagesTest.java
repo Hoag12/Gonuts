@@ -19,8 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class WebPagesTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final String[] NUMBERS = {"buy.purchase_cap_pct", "buy.scale_with_bank", "watch.tracked_managed",
-            "underdog.enabled"};
-    private static final String[] TEXTS = {"webhook.url", "items.allow", "items.deny", "watch.tracked"};
+            "underdog.enabled", "reprice.small_step_pct", "orders.outbid_pct"};
+    private static final String[] TEXTS = {"webhook.url", "items.allow", "items.deny", "watch.tracked", "prices.own"};
 
     private interface Body {
         void run() throws Exception;
@@ -368,5 +368,28 @@ class WebPagesTest {
             Tuning.set("buy.purchase_cap_pct", before);
             Files.deleteIfExists(local);
         }
+    }
+
+    @Test
+    void pricingCodePageAndImporterRoundTripOnlyPricingRules() throws Exception {
+        keeping(() -> {
+            Tuning.set("reprice.small_step_pct", 13);
+            Tuning.set("orders.outbid_pct", 2.5);
+            Tuning.setText("prices.own", "diamond 80 120");
+            JsonNode exported = json(WebPages.data("pricingcode", Map.of()));
+            assertTrue(exported.path("ok").asBoolean());
+            String code = exported.path("code").asText();
+            assertTrue(code.startsWith("DB1-"));
+
+            Tuning.set("reprice.small_step_pct", 4);
+            Tuning.set("orders.outbid_pct", 1);
+            Tuning.setText("prices.own", "");
+            JsonNode applied = json(WebPages.importPricingCode(code));
+            assertTrue(applied.path("ok").asBoolean());
+            assertTrue(applied.path("applied").asInt() > 0);
+            assertEquals(13, Tuning.get("reprice.small_step_pct"));
+            assertEquals(2.5, Tuning.get("orders.outbid_pct"));
+            assertEquals("diamond 80 120", Tuning.text("prices.own"));
+        });
     }
 }
